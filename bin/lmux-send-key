@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Wrapper: lmux-send-key <surface:N> <key>
+set -euo pipefail
+if [ $# -lt 2 ]; then
+  echo "usage: lmux-send-key <surface:N> <key>" >&2
+  exit 2
+fi
+surface="$1"; key="$2"
+exec lmux send-key --surface "$surface" "$key"

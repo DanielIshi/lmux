@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Wrapper: lmux-send <surface:N> <text>
+# Mirrors cmux-send. Just forwards to `lmux send --surface S T`.
+set -euo pipefail
+if [ $# -lt 2 ]; then
+  echo "usage: lmux-send <surface:N> <text>" >&2
+  exit 2
+fi
+surface="$1"; shift
+exec lmux send --surface "$surface" "$*"
