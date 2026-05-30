@@ -25,7 +25,7 @@ All three expose the same CLI surface (`<x>mux send`, `read-screen`, `new-split`
 Preferred (npm):
 
 ```bash
-npm install -g lmux
+npm install -g @danielishi/lmux
 ```
 
 Alternative (curl | bash):
@@ -95,7 +95,7 @@ For multi-agent setups (lead + worker panes, cross-server SSH panes), see [comma
 ## Uninstall
 
 ```bash
-npm rm -g lmux
+npm rm -g @danielishi/lmux
 # or, if installed via curl|bash:
 sudo rm /usr/local/bin/lmux*
 ```

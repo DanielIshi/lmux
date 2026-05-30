@@ -1,6 +1,6 @@
 {
-  "name": "lmux",
-  "version": "0.1.1",
+  "name": "@danielishi/lmux",
+  "version": "0.1.2",
   "description": "Linux terminal multiplexer companion for Claude Code agents — drop-in API equivalent of cmux (macOS) and wmux (Windows)",
   "bin": {
     "lmux": "./bin/lmux",
