@@ -3,7 +3,7 @@
 # Surface refs are formatted "surface:N" or "session:N" where N is a tmux
 # pane index. The wrapper extracts N and calls tmux with `-t N`.
 
-set -uo pipefail
+set -euo pipefail
 
 _die() { echo "lmux: $*" >&2; exit 2; }
 
@@ -78,7 +78,6 @@ cmd_send_key() {
     down)          mapped="Down" ;;
     left)          mapped="Left" ;;
     right)         mapped="Right" ;;
-    ctrl+[a-z])    mapped="C-${key#ctrl+}" ;;
     ctrl+*)        mapped="C-${key#ctrl+}" ;;
     alt+*)         mapped="M-${key#alt+}" ;;
     *)             _die "send-key: unknown key '$key'" ;;
@@ -131,23 +130,33 @@ cmd_close_surface() {
 
 cmd_tree() {
   # Flags ignored beyond --all --json; the only supported mode.
-  local raw
-  raw=$(tmux list-panes -a -F "#{session_name}:#{window_index}:#{pane_index}:#{pane_title}")
-  printf '['
-  local first=1
-  while IFS= read -r line; do
-    [ -z "$line" ] && continue
-    IFS=':' read -r session window pane title <<<"$line"
-    [ "$first" = "1" ] || printf ','
-    first=0
-    # Naive JSON escape for title (quotes + backslashes).
-    local esc_title
-    esc_title=${title//\\/\\\\}
-    esc_title=${esc_title//\"/\\\"}
-    printf '{"session":"%s","window":%s,"pane":%s,"surface":"surface:%s","title":"%s"}' \
-      "$session" "$window" "$pane" "$pane" "$esc_title"
-  done <<<"$raw"
-  printf ']\n'
+  local fmt="#{session_name}:#{window_index}:#{pane_index}:#{pane_title}"
+  if command -v jq >/dev/null 2>&1; then
+    tmux list-panes -a -F "$fmt" \
+      | jq -R 'select(length > 0) | split(":") | {session: .[0], window: (.[1]|tonumber), pane: (.[2]|tonumber), surface: ("surface:" + .[2]), title: (.[3] // "")}' \
+      | jq -s .
+  elif command -v python3 >/dev/null 2>&1; then
+    tmux list-panes -a -F "$fmt" \
+      | python3 -c "import sys,json; rows=[l.split(':',3) for l in sys.stdin.read().splitlines() if l]; print(json.dumps([{'session':r[0],'window':int(r[1]),'pane':int(r[2]),'surface':f'surface:{r[2]}','title':r[3] if len(r)>3 else ''} for r in rows]))"
+  else
+    echo "lmux tree: warning — neither jq nor python3 found, falling back to naive JSON escape (titles with special chars may break)" >&2
+    local raw
+    raw=$(tmux list-panes -a -F "$fmt")
+    printf '['
+    local first=1
+    while IFS= read -r line; do
+      [ -z "$line" ] && continue
+      IFS=':' read -r session window pane title <<<"$line"
+      [ "$first" = "1" ] || printf ','
+      first=0
+      local esc_title
+      esc_title=${title//\\/\\\\}
+      esc_title=${esc_title//\"/\\\"}
+      printf '{"session":"%s","window":%s,"pane":%s,"surface":"surface:%s","title":"%s"}' \
+        "$session" "$window" "$pane" "$pane" "$esc_title"
+    done <<<"$raw"
+    printf ']\n'
+  fi
 }
 
 cmd_identify() {

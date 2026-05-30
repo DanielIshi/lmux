@@ -1,0 +1,28 @@
+{
+  "name": "lmux",
+  "version": "0.1.1",
+  "description": "Linux terminal multiplexer companion for Claude Code agents — drop-in API equivalent of cmux (macOS) and wmux (Windows)",
+  "bin": {
+    "lmux": "./bin/lmux",
+    "lmux-send": "./bin/lmux-send",
+    "lmux-read": "./bin/lmux-read",
+    "lmux-send-key": "./bin/lmux-send-key",
+    "lmux-grid": "./bin/lmux-grid"
+  },
+  "scripts": {
+    "postinstall": "node -e \"const { execSync } = require('child_process'); try { execSync('tmux -V', { stdio: 'ignore' }); } catch { console.warn('[lmux] WARNING: tmux not found on PATH. Install it (apt/dnf/brew install tmux) for lmux to work.'); }\"",
+    "test": "echo 'Tests use bats — run: bats tests/'"
+  },
+  "files": ["bin/", "README.md", "LICENSE", "commands/", "skills/"],
+  "os": ["linux", "darwin"],
+  "engines": { "node": ">=14" },
+  "keywords": ["claude-code", "tmux", "ai-agents", "terminal-multiplexer", "cmux", "wmux", "agent-orchestration"],
+  "author": "Daniel Bratschke",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/DanielIshi/lmux.git"
+  },
+  "homepage": "https://github.com/DanielIshi/lmux#readme",
+  "bugs": { "url": "https://github.com/DanielIshi/lmux/issues" }
+}

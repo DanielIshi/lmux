@@ -8,8 +8,8 @@ lmux is a thin CLI wrapper around `tmux` that exposes a stable, scriptable inter
 
 | Platform | Tool | Backend | Install |
 |---|---|---|---|
-| Windows | [wmux](https://github.com/DanielIshi/wmux) | Electron + ConPTY | Installer |
-| macOS | [cmux](https://github.com/DanielIshi/cmux) | Swift / AppKit | Homebrew |
+| Windows | [wmux](https://github.com/openwong2kim/wmux) | Electron + ConPTY | Installer |
+| macOS | [cmux](https://github.com/manaflow-ai/cmux) | Swift / AppKit | Homebrew |
 | **Linux** | **lmux** | **tmux wrapper** | **curl \| bash** |
 
 All three expose the same CLI surface (`<x>mux send`, `read-screen`, `new-split`, `tree`, `identify`, ...), so an agent skill written against one runs against all of them.
@@ -22,11 +22,19 @@ All three expose the same CLI surface (`<x>mux send`, `read-screen`, `new-split`
 
 ## Install
 
+Preferred (npm):
+
 ```bash
-curl -sL https://raw.githubusercontent.com/DanielIshi/lmux/main/install.sh | bash
+npm install -g lmux
 ```
 
-The installer symlinks `lmux*` into `/usr/local/bin/` and verifies the install with `lmux identify`.
+Alternative (curl | bash):
+
+```bash
+curl -sL https://raw.githubusercontent.com/DanielIshi/lmux/master/install.sh | bash
+```
+
+The installer symlinks `lmux*` into `/usr/local/bin/` and verifies the install with `lmux identify`. The npm install registers the `lmux*` binaries on your `PATH` via npm's global bin directory.
 
 ## Quick start
 
@@ -54,16 +62,19 @@ lmux read-screen --surface surface:1        # read left pane output
 | `lmux-send` | `--surface surface:N "text"` | Wrapper: auto-resolves surface refs |
 | `lmux-read` | `--surface surface:N [--scrollback]` | Wrapper: auto-resolves surface refs |
 | `lmux-send-key` | `--surface surface:N <key>` | Wrapper: auto-resolves surface refs |
+| `lmux-grid` | `<rows> <cols>` | Build a rows×cols grid of panes; returns JSON array of new `surface:N` refs |
 
 See [commands/lmux.md](commands/lmux.md) for full per-command documentation and tmux equivalents.
 
 ## Wrapper scripts
 
-`lmux-send`, `lmux-read`, and `lmux-send-key` are thin convenience wrappers around the core commands. They:
+`lmux-send`, `lmux-read`, `lmux-send-key`, and `lmux-grid` are thin convenience wrappers around the core commands. They:
 
 - Auto-resolve surface references against the active workspace (no need to spell out the full tmux target).
 - Apply newline normalization automatically.
 - Are the recommended entrypoints for agent skills and orchestration loops — the bare `lmux <verb>` form is the lower-level primitive.
+
+`lmux-grid <rows> <cols>` builds a rows×cols pane grid in the current workspace and prints a JSON array of the new `surface:N` references — convenient for spawning a swarm of agents in one call.
 
 ## Newline rules (critical)
 
@@ -80,6 +91,20 @@ Same semantics as cmux — get this wrong and your agent will type its prompt wi
 lmux is designed to be driven by Claude Code agents. See the `using-lmux` skill at [`skills/using-lmux/SKILL.md`](skills/using-lmux/SKILL.md) for the canonical agent-side usage patterns, including the orchestration loop, polling cadence, and cleanup contract.
 
 For multi-agent setups (lead + worker panes, cross-server SSH panes), see [commands/lmux-team.md](commands/lmux-team.md).
+
+## Uninstall
+
+```bash
+npm rm -g lmux
+# or, if installed via curl|bash:
+sudo rm /usr/local/bin/lmux*
+```
+
+## Troubleshooting
+
+- **`lmux: command not found`** — the `lmux*` binaries are not on your `PATH`. For npm installs, check that npm's global bin directory (`npm config get prefix`/`bin`) is on `PATH`. For curl|bash installs, verify the symlinks landed in `/usr/local/bin/` and that this directory is on `PATH`.
+- **`lmux: not inside a tmux session (TMUX env var unset)`** — every lmux command (except `identify` reporting the error) must run inside a tmux session. Start one first: `tmux new -s agents`, then re-run your command from inside that session.
+- **`tmux >= 3.0 required`** — check your tmux version with `tmux -V`. Upgrade via your package manager (`apt install tmux`, `dnf install tmux`, `brew install tmux`). Distributions on older LTS lines (e.g. Ubuntu 18.04) ship 2.x and will not work — install from a backports repo or build from source.
 
 ## License
 
