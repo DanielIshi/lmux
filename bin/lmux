@@ -1,11 +1,65 @@
 #!/usr/bin/env bash
-# lmux — Linux tmux wrapper with a CLI surface compatible with cmux/wmux.
-# Surface refs are formatted "surface:N" or "session:N" where N is a tmux
-# pane index. The wrapper extracts N and calls tmux with `-t N`.
+# lmux — Meta-CLI that dispatches to the right native multiplexer per OS.
+#
+# Backends:
+#   Linux  → cmux-linux (https://github.com/bradwilson331/cmux-linux) if installed,
+#             else tmux (legacy fallback)
+#   macOS  → cmux       (https://github.com/manaflow-ai/cmux)
+#   Windows→ wmux       (https://github.com/openwong2kim/wmux)
+#
+# The CLI surface (subcommands, flags) is identical across all backends.
+# Surface refs are formatted "surface:N" where N is a pane index.
 
 set -euo pipefail
 
 _die() { echo "lmux: $*" >&2; exit 2; }
+
+# ---------------------------------------------------------------------------
+# OS / backend detection
+# ---------------------------------------------------------------------------
+
+_detect_backend() {
+  case "$(uname -s)" in
+    Linux*)
+      if command -v cmux >/dev/null 2>&1; then
+        echo "cmux"
+      elif command -v tmux >/dev/null 2>&1; then
+        echo "tmux"
+      else
+        echo "lmux: neither cmux nor tmux found. Install cmux-linux (.deb/.rpm from https://github.com/bradwilson331/cmux-linux) or tmux." >&2
+        exit 127
+      fi
+      ;;
+    Darwin*)
+      if command -v cmux >/dev/null 2>&1; then
+        echo "cmux"
+      else
+        echo "lmux: cmux not found. Run: brew install cmux" >&2
+        exit 127
+      fi
+      ;;
+    CYGWIN*|MINGW*|MSYS*)
+      if command -v wmux >/dev/null 2>&1; then
+        echo "wmux"
+      else
+        echo "lmux: wmux not found. Install wmux from https://github.com/openwong2kim/wmux" >&2
+        exit 127
+      fi
+      ;;
+    *)
+      echo "lmux: unsupported OS $(uname -s)" >&2
+      exit 127
+      ;;
+  esac
+}
+
+# Resolved once at startup; exported so wrapper scripts can read it.
+LMUX_BACKEND="${LMUX_BACKEND:-$(_detect_backend)}"
+export LMUX_BACKEND
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
 
 # Extract the trailing pane index from a surface ref like "surface:3" or "main:3".
 _surface_index() {
@@ -17,7 +71,6 @@ _surface_index() {
 }
 
 # Parse a flag pair "--name value" out of an arg list, echoing the value.
-# Usage: val=$(_get_flag --surface "$@")
 _get_flag() {
   local name="$1"; shift
   while [ $# -gt 0 ]; do
@@ -30,10 +83,13 @@ _get_flag() {
   return 1
 }
 
+# ---------------------------------------------------------------------------
+# Subcommands
+# ---------------------------------------------------------------------------
+
 cmd_send() {
   local surface text
   surface=$(_get_flag --surface "$@") || _die "send: missing --surface"
-  # Last positional arg is the text payload.
   text=""
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -45,12 +101,33 @@ cmd_send() {
   local idx
   idx=$(_surface_index "$surface")
 
-  if [[ "$text" == *'\n' ]]; then
-    local body="${text%\\n}"
-    tmux send-keys -t "$idx" "$body" Enter
-  else
-    tmux send-keys -t "$idx" "$text"
-  fi
+  case "$LMUX_BACKEND" in
+    cmux)
+      # cmux-linux and cmux-macOS share the same CLI
+      if [[ "$text" == *'\n' ]]; then
+        local body="${text%\\n}"
+        cmux send-keys -t "$idx" "$body" Enter
+      else
+        cmux send-keys -t "$idx" "$text"
+      fi
+      ;;
+    tmux)
+      if [[ "$text" == *'\n' ]]; then
+        local body="${text%\\n}"
+        tmux send-keys -t "$idx" "$body" Enter
+      else
+        tmux send-keys -t "$idx" "$text"
+      fi
+      ;;
+    wmux)
+      if [[ "$text" == *'\n' ]]; then
+        local body="${text%\\n}"
+        wmux send-keys --pane "$idx" "$body" --enter
+      else
+        wmux send-keys --pane "$idx" "$text"
+      fi
+      ;;
+  esac
 }
 
 cmd_send_key() {
@@ -67,23 +144,35 @@ cmd_send_key() {
   local idx
   idx=$(_surface_index "$surface")
 
-  local mapped
+  # Map lmux key names to tmux/cmux key names (same for both)
+  local mapped_tmux
   case "$key" in
-    return|enter)  mapped="Enter" ;;
-    escape|esc)    mapped="Escape" ;;
-    tab)           mapped="Tab" ;;
-    space)         mapped="Space" ;;
-    backspace|bs)  mapped="BSpace" ;;
-    up)            mapped="Up" ;;
-    down)          mapped="Down" ;;
-    left)          mapped="Left" ;;
-    right)         mapped="Right" ;;
-    ctrl+*)        mapped="C-${key#ctrl+}" ;;
-    alt+*)         mapped="M-${key#alt+}" ;;
+    return|enter)  mapped_tmux="Enter" ;;
+    escape|esc)    mapped_tmux="Escape" ;;
+    tab)           mapped_tmux="Tab" ;;
+    space)         mapped_tmux="Space" ;;
+    backspace|bs)  mapped_tmux="BSpace" ;;
+    up)            mapped_tmux="Up" ;;
+    down)          mapped_tmux="Down" ;;
+    left)          mapped_tmux="Left" ;;
+    right)         mapped_tmux="Right" ;;
+    ctrl+*)        mapped_tmux="C-${key#ctrl+}" ;;
+    alt+*)         mapped_tmux="M-${key#alt+}" ;;
     *)             _die "send-key: unknown key '$key'" ;;
   esac
 
-  tmux send-keys -t "$idx" "$mapped"
+  case "$LMUX_BACKEND" in
+    cmux)
+      cmux send-keys -t "$idx" "$mapped_tmux"
+      ;;
+    tmux)
+      tmux send-keys -t "$idx" "$mapped_tmux"
+      ;;
+    wmux)
+      # wmux uses --key flag with its own key names (same logical names as lmux)
+      wmux send-key --pane "$idx" --key "$key"
+      ;;
+  esac
 }
 
 cmd_read_screen() {
@@ -100,24 +189,65 @@ cmd_read_screen() {
   local idx
   idx=$(_surface_index "$surface")
 
-  if [ -n "$lines" ]; then
-    tmux capture-pane -t "$idx" -p -S "-${lines}"
-  elif [ "$scrollback" = "1" ]; then
-    tmux capture-pane -t "$idx" -p -S -
-  else
-    tmux capture-pane -t "$idx" -p
-  fi
+  case "$LMUX_BACKEND" in
+    cmux)
+      if [ -n "$lines" ]; then
+        cmux capture-pane -t "$idx" -p -S "-${lines}"
+      elif [ "$scrollback" = "1" ]; then
+        cmux capture-pane -t "$idx" -p -S -
+      else
+        cmux capture-pane -t "$idx" -p
+      fi
+      ;;
+    tmux)
+      if [ -n "$lines" ]; then
+        tmux capture-pane -t "$idx" -p -S "-${lines}"
+      elif [ "$scrollback" = "1" ]; then
+        tmux capture-pane -t "$idx" -p -S -
+      else
+        tmux capture-pane -t "$idx" -p
+      fi
+      ;;
+    wmux)
+      if [ -n "$lines" ]; then
+        wmux read-screen --pane "$idx" --lines "$lines"
+      elif [ "$scrollback" = "1" ]; then
+        wmux read-screen --pane "$idx" --scrollback
+      else
+        wmux read-screen --pane "$idx"
+      fi
+      ;;
+  esac
 }
 
 cmd_new_split() {
   local dir="${1:-}"
-  local flag
   case "$dir" in
-    right) flag="-h" ;;
-    down)  flag="-v" ;;
-    *)     _die "new-split: direction must be 'right' or 'down'" ;;
+    right|down) ;;
+    *) _die "new-split: direction must be 'right' or 'down'" ;;
   esac
-  tmux split-window "$flag" -P -F "surface:#{pane_index}"
+
+  case "$LMUX_BACKEND" in
+    cmux)
+      local flag
+      case "$dir" in
+        right) flag="-h" ;;
+        down)  flag="-v" ;;
+      esac
+      cmux split-window "$flag" -P -F "surface:#{pane_index}"
+      ;;
+    tmux)
+      local flag
+      case "$dir" in
+        right) flag="-h" ;;
+        down)  flag="-v" ;;
+      esac
+      tmux split-window "$flag" -P -F "surface:#{pane_index}"
+      ;;
+    wmux)
+      wmux new-split --direction "$dir"
+      ;;
+  esac
 }
 
 cmd_close_surface() {
@@ -125,52 +255,97 @@ cmd_close_surface() {
   surface=$(_get_flag --surface "$@") || _die "close-surface: missing --surface"
   local idx
   idx=$(_surface_index "$surface")
-  tmux kill-pane -t "$idx"
+
+  case "$LMUX_BACKEND" in
+    cmux)
+      cmux kill-pane -t "$idx"
+      ;;
+    tmux)
+      tmux kill-pane -t "$idx"
+      ;;
+    wmux)
+      wmux close-pane --pane "$idx"
+      ;;
+  esac
 }
 
 cmd_tree() {
-  # Flags ignored beyond --all --json; the only supported mode.
-  local fmt="#{session_name}:#{window_index}:#{pane_index}:#{pane_title}"
-  if command -v jq >/dev/null 2>&1; then
-    tmux list-panes -a -F "$fmt" \
-      | jq -R 'select(length > 0) | split(":") | {session: .[0], window: (.[1]|tonumber), pane: (.[2]|tonumber), surface: ("surface:" + .[2]), title: (.[3] // "")}' \
-      | jq -s .
-  elif command -v python3 >/dev/null 2>&1; then
-    tmux list-panes -a -F "$fmt" \
-      | python3 -c "import sys,json; rows=[l.split(':',3) for l in sys.stdin.read().splitlines() if l]; print(json.dumps([{'session':r[0],'window':int(r[1]),'pane':int(r[2]),'surface':f'surface:{r[2]}','title':r[3] if len(r)>3 else ''} for r in rows]))"
-  else
-    echo "lmux tree: warning — neither jq nor python3 found, falling back to naive JSON escape (titles with special chars may break)" >&2
-    local raw
-    raw=$(tmux list-panes -a -F "$fmt")
-    printf '['
-    local first=1
-    while IFS= read -r line; do
-      [ -z "$line" ] && continue
-      IFS=':' read -r session window pane title <<<"$line"
-      [ "$first" = "1" ] || printf ','
-      first=0
-      local esc_title
-      esc_title=${title//\\/\\\\}
-      esc_title=${esc_title//\"/\\\"}
-      printf '{"session":"%s","window":%s,"pane":%s,"surface":"surface:%s","title":"%s"}' \
-        "$session" "$window" "$pane" "$pane" "$esc_title"
-    done <<<"$raw"
-    printf ']\n'
-  fi
+  case "$LMUX_BACKEND" in
+    cmux|tmux)
+      local bin="$LMUX_BACKEND"
+      local fmt="#{session_name}:#{window_index}:#{pane_index}:#{pane_title}"
+      if command -v jq >/dev/null 2>&1; then
+        $bin list-panes -a -F "$fmt" \
+          | jq -R 'select(length > 0) | split(":") | {session: .[0], window: (.[1]|tonumber), pane: (.[2]|tonumber), surface: ("surface:" + .[2]), title: (.[3] // "")}' \
+          | jq -s .
+      elif command -v python3 >/dev/null 2>&1; then
+        $bin list-panes -a -F "$fmt" \
+          | python3 -c "import sys,json; rows=[l.split(':',3) for l in sys.stdin.read().splitlines() if l]; print(json.dumps([{'session':r[0],'window':int(r[1]),'pane':int(r[2]),'surface':f'surface:{r[2]}','title':r[3] if len(r)>3 else ''} for r in rows]))"
+      else
+        echo "lmux tree: warning — neither jq nor python3 found, falling back to naive JSON escape (titles with special chars may break)" >&2
+        local raw
+        raw=$($bin list-panes -a -F "$fmt")
+        printf '['
+        local first=1
+        while IFS= read -r line; do
+          [ -z "$line" ] && continue
+          IFS=':' read -r session window pane title <<<"$line"
+          [ "$first" = "1" ] || printf ','
+          first=0
+          local esc_title
+          esc_title=${title//\\/\\\\}
+          esc_title=${esc_title//\"/\\\"}
+          printf '{"session":"%s","window":%s,"pane":%s,"surface":"surface:%s","title":"%s"}' \
+            "$session" "$window" "$pane" "$pane" "$esc_title"
+        done <<<"$raw"
+        printf ']\n'
+      fi
+      ;;
+    wmux)
+      wmux tree --json
+      ;;
+  esac
 }
 
 cmd_identify() {
-  if [ -n "${TMUX:-}" ]; then
-    echo "tmux: ${TMUX}"
-    exit 0
-  else
-    echo "lmux: not inside a tmux session (TMUX env var unset)" >&2
-    exit 1
-  fi
+  case "$LMUX_BACKEND" in
+    cmux)
+      if [ -n "${CMUX:-}" ] || cmux identify >/dev/null 2>&1; then
+        echo "cmux (via lmux on $(uname -s))"
+        exit 0
+      else
+        echo "lmux: not inside a cmux session" >&2
+        exit 1
+      fi
+      ;;
+    tmux)
+      if [ -n "${TMUX:-}" ]; then
+        echo "tmux: ${TMUX}"
+        exit 0
+      else
+        echo "lmux: not inside a tmux session (TMUX env var unset)" >&2
+        exit 1
+      fi
+      ;;
+    wmux)
+      wmux identify
+      ;;
+  esac
 }
 
 cmd_list_workspaces() {
-  tmux list-windows -F "workspace:#{window_index} #{window_name}"
+  case "$LMUX_BACKEND" in
+    cmux)
+      cmux list-windows -F "workspace:#{window_index} #{window_name}"
+      ;;
+    tmux)
+      tmux list-windows -F "workspace:#{window_index} #{window_name}"
+      ;;
+    wmux)
+      # wmux list-workspaces output is already in "workspace:N name" format
+      wmux list-workspaces
+      ;;
+  esac
 }
 
 cmd_notify() {
@@ -182,12 +357,25 @@ cmd_notify() {
       *) shift ;;
     esac
   done
-  if command -v notify-send >/dev/null 2>&1; then
-    notify-send "$title" "$body"
-  else
-    echo "[lmux notify] $title: $body"
-  fi
+
+  case "$LMUX_BACKEND" in
+    cmux|tmux)
+      if command -v notify-send >/dev/null 2>&1 && notify-send "$title" "$body" 2>/dev/null; then
+        true
+      else
+        echo "[lmux notify] $title: $body"
+      fi
+      ;;
+    wmux)
+      # wmux has native Windows notification support
+      wmux notify --title "$title" --body "$body"
+      ;;
+  esac
 }
+
+# ---------------------------------------------------------------------------
+# Main dispatcher
+# ---------------------------------------------------------------------------
 
 main() {
   local sub="${1:-}"
@@ -204,7 +392,7 @@ main() {
     notify)          cmd_notify "$@" ;;
     ""|-h|--help)
       cat <<EOF
-lmux — Linux tmux wrapper (cmux/wmux-compatible CLI)
+lmux — Meta-CLI dispatching to native multiplexer per OS (backend: $LMUX_BACKEND)
 
 Commands:
   send --surface S:N "text\\n"
@@ -216,6 +404,11 @@ Commands:
   identify
   list-workspaces
   notify --title T --body B
+
+Backends:
+  Linux  → cmux-linux (preferred) or tmux (fallback)
+  macOS  → cmux
+  Windows→ wmux
 EOF
       ;;
     *) _die "unknown subcommand: $sub" ;;

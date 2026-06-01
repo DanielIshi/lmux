@@ -1,49 +1,77 @@
 # lmux
 
-**lmux — Linux terminal multiplexer for Claude Code agent orchestration. The Linux peer of cmux (macOS) and wmux (Windows).**
+**lmux — Meta-CLI that dispatches to the right native multiplexer on each OS. Same API everywhere.**
 
-lmux is a thin CLI wrapper around `tmux` that exposes a stable, scriptable interface for orchestrating multiple Claude Code agents in panes, splits, and workspaces. It mirrors the cmux API one-to-one so the same orchestration code, skills, and agent definitions work unchanged across all three platforms.
+lmux v0.2.0 is no longer a Linux-only tmux wrapper. It is a thin dispatch layer: install it once, get the correct native backend automatically per operating system. The same orchestration code, agent skills, and Claude Code integrations work unchanged on Linux, macOS, and Windows.
 
-## Platform ecosystem
+## Platform backends
 
-| Platform | Tool | Backend | Install |
+| Platform | Backend | Source | Install |
 |---|---|---|---|
-| Windows | [wmux](https://github.com/openwong2kim/wmux) | Electron + ConPTY | Installer |
-| macOS | [cmux](https://github.com/manaflow-ai/cmux) | Swift / AppKit | Homebrew |
-| **Linux** | **lmux** | **tmux wrapper** | **curl \| bash** |
+| Linux | [cmux-linux](https://github.com/bradwilson331/cmux-linux) (Rust + GTK4) | .deb / .rpm packages | `apt install cmux` or `dnf install cmux` |
+| Linux (fallback) | tmux | System package | `apt install tmux` |
+| macOS | [cmux](https://github.com/manaflow-ai/cmux) (Swift + AppKit) | Homebrew | `brew install cmux` |
+| Windows | [wmux](https://github.com/openwong2kim/wmux) | Electron + ConPTY | Installer from GitHub Releases |
 
-All three expose the same CLI surface (`<x>mux send`, `read-screen`, `new-split`, `tree`, `identify`, ...), so an agent skill written against one runs against all of them.
+lmux detects the OS at runtime, picks the right backend, and forwards every command transparently. The caller never needs to know which backend is running.
 
-## Requirements
+## Migration note — v0.1.x → v0.2.0
 
-- Linux (any distribution with bash)
-- `tmux` >= 3.0
-- `bash` >= 4.0
+v0.2.0 changes the Linux backend from the old "tmux-only wrapper" to "cmux-linux delegation, with tmux as legacy fallback". If you are on Linux and have cmux-linux installed, lmux will now use it automatically. If cmux-linux is not installed, lmux falls back to tmux — no change in behaviour for existing setups.
 
-## Install
-
-Preferred (npm):
+## Install lmux (all platforms)
 
 ```bash
 npm install -g @danielishi/lmux
 ```
 
-Alternative (curl | bash):
+Then install the platform backend:
+
+**Linux — cmux-linux (recommended):**
+```bash
+# Debian / Ubuntu
+curl -sL https://github.com/bradwilson331/cmux-linux/releases/latest/download/cmux_amd64.deb -o cmux.deb
+sudo dpkg -i cmux.deb
+
+# Fedora / RHEL
+sudo dnf install https://github.com/bradwilson331/cmux-linux/releases/latest/download/cmux.x86_64.rpm
+```
+
+**Linux — tmux (legacy fallback, no extra config needed):**
+```bash
+sudo apt install tmux   # or dnf install tmux
+```
+
+**macOS:**
+```bash
+brew install cmux
+```
+
+**Windows:**
+Download and run the installer from [github.com/openwong2kim/wmux/releases](https://github.com/openwong2kim/wmux/releases).
+
+## Alternative install (curl | bash, Linux only)
 
 ```bash
 curl -sL https://raw.githubusercontent.com/DanielIshi/lmux/master/install.sh | bash
 ```
 
-The installer symlinks `lmux*` into `/usr/local/bin/` and verifies the install with `lmux identify`. The npm install registers the `lmux*` binaries on your `PATH` via npm's global bin directory.
+The installer symlinks `lmux*` into `/usr/local/bin/` and verifies the install with `lmux identify`.
 
 ## Quick start
 
 ```bash
-tmux new-session -d -s agents              # start a tmux session
+# Linux with cmux-linux:
+cmux new-session -d -s agents
 lmux new-split right                        # → surface:2
 lmux send --surface surface:1 "claude\n"   # launch claude in left pane
 lmux send --surface surface:2 "claude\n"   # launch claude in right pane
 lmux read-screen --surface surface:1        # read left pane output
+
+# Linux tmux fallback (same commands):
+tmux new-session -d -s agents
+lmux new-split right
+lmux send --surface surface:1 "claude\n"
 ```
 
 ## Command reference
@@ -56,41 +84,79 @@ lmux read-screen --surface surface:1        # read left pane output
 | `lmux new-split` | `right\|down` | Split pane, returns new `surface:N` |
 | `lmux close-surface` | `--surface surface:N` | Kill pane |
 | `lmux tree` | `--all --json` | JSON hierarchy of all panes |
-| `lmux identify` | — | Verify lmux (tmux) environment |
-| `lmux list-workspaces` | — | List workspaces (tmux windows) |
+| `lmux identify` | — | Verify lmux environment and active backend |
+| `lmux list-workspaces` | — | List workspaces (windows) |
 | `lmux notify` | `--title T --body B` | Desktop notification |
 | `lmux-send` | `--surface surface:N "text"` | Wrapper: auto-resolves surface refs |
 | `lmux-read` | `--surface surface:N [--scrollback]` | Wrapper: auto-resolves surface refs |
 | `lmux-send-key` | `--surface surface:N <key>` | Wrapper: auto-resolves surface refs |
-| `lmux-grid` | `<rows> <cols>` | Build a rows×cols grid of panes; returns JSON array of new `surface:N` refs |
+| `lmux-grid` | `<rows> <cols>` | Build a rows×cols grid of panes; returns JSON array of `surface:N` refs |
 
-See [commands/lmux.md](commands/lmux.md) for full per-command documentation and tmux equivalents.
+See [commands/lmux.md](commands/lmux.md) for full per-command documentation.
+
+## Backend override
+
+Force a specific backend by setting `LMUX_BACKEND` before calling lmux:
+
+```bash
+LMUX_BACKEND=tmux lmux send --surface surface:1 "hello\n"
+```
+
+Valid values: `cmux`, `tmux`, `wmux`.
 
 ## Wrapper scripts
 
 `lmux-send`, `lmux-read`, `lmux-send-key`, and `lmux-grid` are thin convenience wrappers around the core commands. They:
 
-- Auto-resolve surface references against the active workspace (no need to spell out the full tmux target).
+- Auto-resolve surface references against the active workspace.
 - Apply newline normalization automatically.
-- Are the recommended entrypoints for agent skills and orchestration loops — the bare `lmux <verb>` form is the lower-level primitive.
+- Are the recommended entrypoints for agent skills and orchestration loops.
 
-`lmux-grid <rows> <cols>` builds a rows×cols pane grid in the current workspace and prints a JSON array of the new `surface:N` references — convenient for spawning a swarm of agents in one call.
+`lmux-grid <rows> <cols>` builds a rows×cols pane grid in the current workspace and prints a JSON array of the new `surface:N` references.
 
 ## Newline rules (critical)
 
-Same semantics as cmux — get this wrong and your agent will type its prompt without ever pressing Enter:
+Same semantics across all backends:
 
-- **`lmux send "text"`** — sends literal text. **No Enter is pressed.**
+- **`lmux send "text"`** — sends literal text. No Enter is pressed.
 - **`lmux send "text\n"`** — sends text *and* Enter. Use this to submit a prompt.
-- **`lmux send-key return`** — presses Enter on its own (e.g. to dismiss a prompt).
+- **`lmux send-key return`** — presses Enter on its own.
 - Multi-line input: embed `\n` between lines; the final `\n` submits.
-- **Never** rely on a trailing space or shell behavior to submit — be explicit.
+
+## Backend-specific notes
+
+### Linux — cmux-linux vs tmux fallback
+
+cmux-linux (`cmux` binary) uses the same CLI flags as macOS cmux (`-t`, `split-window`, `capture-pane`, etc.). The fallback to tmux is seamless — lmux selects it automatically when cmux is not on `PATH`.
+
+To check which backend is active:
+```bash
+lmux identify
+# e.g.: "cmux (via lmux on Linux)" or "tmux: /tmp/tmux-1000/..."
+```
+
+### macOS — cmux only
+
+macOS has no tmux fallback. If `cmux` is not found, lmux exits 127 with an install hint.
+
+### Windows — wmux
+
+wmux uses `--pane` and `--direction` flags rather than `-t` and `-h/-v`. lmux translates automatically.
+
+`notify` on Windows delegates to wmux's native Windows notification API.
 
 ## Claude Code integration
 
-lmux is designed to be driven by Claude Code agents. See the `using-lmux` skill at [`skills/using-lmux/SKILL.md`](skills/using-lmux/SKILL.md) for the canonical agent-side usage patterns, including the orchestration loop, polling cadence, and cleanup contract.
+lmux is designed to be driven by Claude Code agents. See the `using-lmux` skill at [`skills/using-lmux/SKILL.md`](skills/using-lmux/SKILL.md) for the canonical agent-side usage patterns.
 
-For multi-agent setups (lead + worker panes, cross-server SSH panes), see [commands/lmux-team.md](commands/lmux-team.md).
+## Requirements
+
+| Platform | Requirement |
+|---|---|
+| All | Node.js >= 14 (for npm install), bash >= 4.0 |
+| Linux | cmux-linux >= 1.0 OR tmux >= 3.0 |
+| macOS | cmux (any version via Homebrew) |
+| Windows | wmux (any version), bash via Git Bash / WSL / MSYS2 |
 
 ## Uninstall
 
@@ -102,9 +168,11 @@ sudo rm /usr/local/bin/lmux*
 
 ## Troubleshooting
 
-- **`lmux: command not found`** — the `lmux*` binaries are not on your `PATH`. For npm installs, check that npm's global bin directory (`npm config get prefix`/`bin`) is on `PATH`. For curl|bash installs, verify the symlinks landed in `/usr/local/bin/` and that this directory is on `PATH`.
-- **`lmux: not inside a tmux session (TMUX env var unset)`** — every lmux command (except `identify` reporting the error) must run inside a tmux session. Start one first: `tmux new -s agents`, then re-run your command from inside that session.
-- **`tmux >= 3.0 required`** — check your tmux version with `tmux -V`. Upgrade via your package manager (`apt install tmux`, `dnf install tmux`, `brew install tmux`). Distributions on older LTS lines (e.g. Ubuntu 18.04) ship 2.x and will not work — install from a backports repo or build from source.
+- **`lmux: command not found`** — check that npm's global bin directory is on `PATH` (`npm config get prefix`/`bin`).
+- **`lmux: neither cmux nor tmux found`** — install cmux-linux (.deb/.rpm) or fall back to `sudo apt install tmux`.
+- **`lmux: cmux not found. Run: brew install cmux`** — macOS requires cmux; no tmux fallback on macOS.
+- **`lmux: wmux not found`** — install wmux from [github.com/openwong2kim/wmux/releases](https://github.com/openwong2kim/wmux/releases).
+- **`lmux: not inside a tmux session`** — every lmux command must run inside an active backend session. Start one first (`cmux new-session -s agents` / `tmux new -s agents`).
 
 ## License
 

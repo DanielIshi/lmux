@@ -1,7 +1,7 @@
 {
   "name": "@danielishi/lmux",
-  "version": "0.1.2",
-  "description": "Linux terminal multiplexer companion for Claude Code agents — drop-in API equivalent of cmux (macOS) and wmux (Windows)",
+  "version": "0.2.0",
+  "description": "Meta-CLI that dispatches to cmux (macOS), cmux-linux (Linux), or wmux (Windows). Same API everywhere.",
   "bin": {
     "lmux": "./bin/lmux",
     "lmux-send": "./bin/lmux-send",
@@ -10,13 +10,13 @@
     "lmux-grid": "./bin/lmux-grid"
   },
   "scripts": {
-    "postinstall": "node -e \"const { execSync } = require('child_process'); try { execSync('tmux -V', { stdio: 'ignore' }); } catch { console.warn('[lmux] WARNING: tmux not found on PATH. Install it (apt/dnf/brew install tmux) for lmux to work.'); }\"",
+    "postinstall": "node -e \"const { execSync } = require('child_process'); const backends = ['cmux', 'tmux']; const found = backends.find(b => { try { execSync(b + ' -V', { stdio: 'ignore' }); return true; } catch { return false; } }); if (!found) { console.warn('[lmux] WARNING: neither cmux nor tmux found. Install cmux-linux (.deb/.rpm) or tmux for lmux to work on Linux.'); }\"",
     "test": "echo 'Tests use bats — run: bats tests/'"
   },
-  "files": ["bin/", "README.md", "LICENSE", "commands/", "skills/"],
-  "os": ["linux", "darwin"],
+  "files": ["bin/", "README.md", "LICENSE", "CHANGELOG.md", "commands/", "skills/"],
+  "os": ["linux", "darwin", "win32"],
   "engines": { "node": ">=14" },
-  "keywords": ["claude-code", "tmux", "ai-agents", "terminal-multiplexer", "cmux", "wmux", "agent-orchestration"],
+  "keywords": ["claude-code", "tmux", "cmux", "wmux", "ai-agents", "terminal-multiplexer", "agent-orchestration", "cross-platform"],
   "author": "Daniel Bratschke",
   "license": "MIT",
   "repository": {

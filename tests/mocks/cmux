@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Mock cmux for lmux dispatch tests.
+# Shares the same CLI surface as tmux (send-keys, capture-pane, split-window,
+# kill-pane, list-panes, list-windows, identify).
+# Logs every invocation to $CALL_LOG.
+
+_log() {
+  if [ -n "$CALL_LOG" ]; then
+    {
+      printf 'cmux'
+      for a in "$@"; do printf ' %s' "$a"; done
+      printf '\n'
+    } >> "$CALL_LOG"
+  fi
+}
+
+_log "$@"
+
+sub="$1"
+shift || true
+
+case "$sub" in
+  send-keys)
+    exit 0
+    ;;
+  capture-pane)
+    if [ -n "$MOCK_CAPTURE_OUTPUT" ]; then
+      printf '%s' "$MOCK_CAPTURE_OUTPUT"
+    else
+      printf 'line1\nline2\nline3\n'
+    fi
+    exit 0
+    ;;
+  split-window)
+    idx="${MOCK_NEW_PANE_INDEX:-2}"
+    fmt=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -F) fmt="$2"; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    if [ -n "$fmt" ]; then
+      out="${fmt//#\{pane_index\}/$idx}"
+      printf '%s\n' "$out"
+    else
+      printf 'surface:%s\n' "$idx"
+    fi
+    exit 0
+    ;;
+  kill-pane)
+    exit 0
+    ;;
+  list-panes)
+    if [ -n "$MOCK_LIST_PANES_OUTPUT" ]; then
+      printf '%s' "$MOCK_LIST_PANES_OUTPUT"
+    else
+      printf 'main:0:0:bash\nmain:0:1:vim\nmain:0:2:agent\n'
+    fi
+    exit 0
+    ;;
+  list-windows)
+    if [ -n "$MOCK_LIST_WINDOWS_OUTPUT" ]; then
+      printf '%s' "$MOCK_LIST_WINDOWS_OUTPUT"
+    else
+      printf 'workspace:0 main\nworkspace:1 dev\n'
+    fi
+    exit 0
+    ;;
+  identify)
+    echo "cmux: session active"
+    exit 0
+    ;;
+  select-layout)
+    exit 0
+    ;;
+  *)
+    exit 0
+    ;;
+esac
