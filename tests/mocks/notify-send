@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Mock notify-send that always fails — simulates missing/broken desktop notification.
+exit 1
