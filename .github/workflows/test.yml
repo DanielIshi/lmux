@@ -1,0 +1,24 @@
+name: Tests
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+jobs:
+  bats:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install bats
+        run: sudo apt-get install -y bats
+
+      - name: Make binaries executable
+        run: |
+          chmod +x bin/*
+          chmod +x tests/mocks/*
+
+      - name: Run bats test suite
+        run: bats tests/

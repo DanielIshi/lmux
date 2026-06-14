@@ -11,7 +11,7 @@
   },
   "scripts": {
     "postinstall": "node -e \"const { execSync } = require('child_process'); const backends = ['cmux', 'tmux']; const found = backends.find(b => { try { execSync(b + ' -V', { stdio: 'ignore' }); return true; } catch { return false; } }); if (!found) { console.warn('[lmux] WARNING: neither cmux nor tmux found. Install cmux-linux (.deb/.rpm) or tmux for lmux to work on Linux.'); }\"",
-    "test": "echo 'Tests use bats — run: bats tests/'"
+    "test": "bats tests/"
   },
   "files": ["bin/", "README.md", "LICENSE", "CHANGELOG.md", "commands/", "skills/"],
   "os": ["linux", "darwin", "win32"],
